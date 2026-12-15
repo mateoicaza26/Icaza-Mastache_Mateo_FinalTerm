@@ -1,0 +1,282 @@
+---
+title: "Cancer Data Analysis"
+output: 
+  html_document:
+    self_contained: true
+    mathjax: null
+date: "`r Sys.Date()`"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+Setting directory and getting data
+```{r}
+#Setting and checking the working directory
+dir.create("results", showWarnings = FALSE)
+dir.create("figures", showWarnings = FALSE)
+
+getwd()
+
+#getting the data
+data <- read.csv("data/data.csv", row.names = 1)
+labels <- read.csv("data/labels.csv", row.names = 1)
+
+
+```
+
+
+SECTION 1
+
+
+Ordering and exploring data
+```{r}
+#Check that both data sets have the same labels
+if (!setequal(rownames(data), rownames(labels))) {
+  stop("Sample IDs do not match.")
+} else {
+  print("Labels Match")
+}
+
+#Set the same order for labels and the data
+labels <- labels[rownames(data), , drop = FALSE]
+
+#Checking whether the two name vectors are equal
+identical(rownames(data), rownames(labels))
+
+#The number of observations and varibales matches the expected
+dim(data)
+str(data,list.len = 20)
+
+
+#Using is.numeric to check if all characters beyond the column names are numeric
+all(sapply(data,is.numeric))
+
+```
+Writing cancer frequency table
+```{r}
+#Writing table of sample counts with full names
+full_names <- c("Breast Invasive Carcinoma","Colon Adenocarcinoma","Kidney Renal Clear Cell Carcinoma","Lung Adenocarcinoma","Prostate Adenocarcinoma")
+
+#Make a data frame with the sorted alphabetical gene names 
+sample_data_frame <- data.frame(
+  table(labels$Class), full_names)
+
+sample_names <- c("Cancer","Frequency","Full_Cancer_Name")
+
+names(sample_data_frame) <- sample_names
+
+write.csv(sample_data_frame,
+          "results/cancer_sample_counts.csv",
+          row.names = FALSE)
+
+# Number of cancer types
+length(unique(labels$Class))
+
+# Missing expression values
+sum(is.na(data))
+
+# Missing cancer labels
+sum(is.na(labels$Class))
+```
+
+
+SECTION 2
+
+
+Gene variance, PCA, and ggplot
+```{r}
+library(ggplot2)
+
+gene_variances <- sapply(data, var)
+
+top_50 <- names(sort(gene_variances, decreasing = TRUE))[1:50]
+
+head(top_50)
+
+plot_df <- data.frame(
+  gene_9176 = data$gene_9176,
+  gene_9175 = data$gene_9175,
+  cancerclass = labels$Class
+)
+
+ggplot(plot_df, aes(x = gene_9176, y = gene_9175,color = cancerclass)) +
+  geom_point() + 
+  theme_minimal() +
+  labs(title = "Expression of the Two Highest Variance Genes",
+       color = "Cancer Type")
+
+ggsave("figures/top_two_variable_genes.pdf")
+
+#The two genes with the highest variance seem to have high expression for PRAD cancer type. This is something to be kept in mind as we continue with the EDA. 
+
+
+filtered_data <- data[, top_50]
+
+pca <- prcomp(
+  filtered_data,
+  center = TRUE,
+  scale. = TRUE
+)
+```
+
+Creating Plots and Analyzing data
+```{r}
+# Create plotting dataframe
+pca_df <- as.data.frame(pca$x)
+pca_df$cancerclass <- labels[rownames(pca_df), "Class"]
+str(pca_df)
+
+# Percentage variance explained
+var_exp <- 100 * pca$sdev^2 / sum(pca$sdev^2)
+var_exp_df <- data.frame(PC = colnames(pca$x),var_exp)
+
+var_exp_df[1:2, ]
+
+#We can see in var_exp_df that PC1 and PC2, as expected, show the highest variance. 
+
+a<-ggplot(pca_df, aes(PC1, PC2, color = cancerclass)) +
+  geom_point(size = 2, alpha = 0.8) +
+  labs(
+  title = "PCA factors with highest varaince of Cancer Gene Expression",
+  x = sprintf("PC1 (%.1f%%)", var_exp[1]),
+  y = sprintf("PC2 (%.1f%%)", var_exp[2]),
+  color = "Cancer Type"
+) + 
+  theme_minimal()
+ 
+a
+
+ggsave("figures/pca_cancer_types.pdf", plot = a)
+
+```
+
+The PCA comparison shows PRAD with being isolated in PC1. No cancer type overlaps with it. PC1 also explains the highest amount of variance in the data. KIRC is relatively isolated, with minor overlap in PC1. On PC2, the cancer types all overlap with BRCA and PRAD appearing the most separated. 
+
+
+
+```{r}
+#2.3 making the plot
+a <- ggplot(data, aes(x = labels$Class, 
+                 y = gene_9176, 
+                 fill = labels$Class)) +
+  geom_boxplot() +
+  labs(
+    title = "Gene Expression by Cancer Type",
+    x = "Cancer Type",
+    y = "gene_9176",
+    fill = "Cancer Type"
+  ) +
+  theme_minimal()
+
+a
+
+ggsave("figures/variable_gene_by_cancer.pdf",plot = a)
+
+
+```
+The PRAD cancer type shows the highest gene expression for gene_9176 by far. Its median is around 18 whereas no other cancer's median is above 3. The whiskers for PRAD also do not overlap at all with all other cancer types. This suggests and association between gene_9176 and PRAD, which warrants further investigation. 
+
+
+
+SECTION 3
+3.1
+```{r}
+expression_category <- function(expression_level){
+  #ERROR CHECKING
+  if (!is.numeric(expression_level)){
+      stop("Input must be numeric.")
+  
+  } else if (length(expression_level) != 1){
+      stop("Input must be a single value.")
+    
+  } else if (is.na(expression_level) && !is.nan(expression_level)){
+    return(NA_character_)
+    
+  } else if (!is.finite(expression_level)){
+      stop("Input must be finite.")
+    
+
+  } else if (expression_level < 0) {
+      stop("Input can not be negative.")
+  
+  
+
+  
+  
+  #EXPRESSION LEVEL CHECKERS
+  } else if(0 <= expression_level && expression_level < 5){
+    return("low")
+    
+  } else if(expression_level < 10){
+    return("medium")
+    
+  } else{
+    return("high")
+  }
+}
+
+
+
+#Funciton Checking
+expression_category(0)
+expression_category(4.99)
+expression_category(5)
+expression_category(9.99)
+expression_category(10)
+expression_category(20)
+expression_category(NA_real_)
+
+#Using try to check all errors at once, making it easier for the user
+try(expression_category(-1))
+try(expression_category(Inf))
+try(expression_category("five"))
+try(expression_category(c(1, 2)))
+```
+3.2
+```{r}
+categories <- c()
+
+#Making the categories for each sample
+for (sample in data$gene_9176){
+  categories <-
+    c(categories,expression_category(sample))
+}
+
+#Making the data frame
+gene_9176_df <- data.frame(sample_id = rownames(data),cancer_type = labels$Class,expression = data$gene_9176,expression_category = categories)
+
+dim(gene_9176_df)
+
+#Selecting only the high genes
+gene_9176_high_expr <- gene_9176_df[gene_9176_df$expression_category == "high",]
+
+write.csv(gene_9176_high_expr,
+          "results/high_expression_samples.csv",row.names = FALSE)
+```
+
+```{r}
+#Making the table with the counts using table()
+
+category_counts <- table(
+  gene_9176_df$cancer_type,
+  gene_9176_df$expression_category
+)
+
+category_counts
+
+colSums(category_counts)
+
+category_counts_df <- as.data.frame(category_counts)
+
+names(category_counts_df) <- c(
+  "cancer_type", "expression_category", "count"
+)
+
+write.csv(category_counts_df,
+          "results/expression_category_counts.csv",
+          row.names = FALSE)
+
+```
+The medium, high, and low categories are simply programming rules because they have no clinical or biological backing. Their purpose is for exploratory data analysis. Here, the division creates a clear comparison between the cancer types. PRAD, in particular, is on a level of its own with 136 samples with high expression for gene_9176. 
