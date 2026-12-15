@@ -109,8 +109,6 @@ ggplot(plot_df, aes(x = gene_9176, y = gene_9175,color = cancerclass)) +
 
 ggsave("figures/top_two_variable_genes.pdf")
 
-#The two genes with the highest variance seem to have high expression for PRAD cancer type. This is something to be kept in mind as we continue with the EDA. 
-
 
 filtered_data <- data[, top_50]
 
@@ -120,6 +118,10 @@ pca <- prcomp(
   scale. = TRUE
 )
 ```
+The two genes with the highest variance seem to have high expression for PRAD cancer type. This is something to be kept in mind as we continue with the EDA. 
+
+
+
 
 Creating Plots and Analyzing data
 ```{r}
@@ -280,3 +282,253 @@ write.csv(category_counts_df,
 
 ```
 The medium, high, and low categories are simply programming rules because they have no clinical or biological backing. Their purpose is for exploratory data analysis. Here, the division creates a clear comparison between the cancer types. PRAD, in particular, is on a level of its own with 136 samples with high expression for gene_9176. 
+
+
+SECTION 4
+
+Section 4.1
+```{r}
+library(class)
+library(patchwork)
+
+set.seed(42)
+
+
+set.seed(42)
+
+train_idx <- c()
+
+#Loop to round down. Sample code in tutorial rounds up. 
+for (cancer in unique(labels$Class)) {
+
+  idx <- which(labels$Class == cancer)
+
+  n_train <- floor(0.7 * length(idx))
+
+  train_idx <- c(train_idx, sample(idx, n_train))
+}
+
+#split data
+train_data <- data[train_idx,]
+test_data <- data[-train_idx,]
+
+# Split cancer class labels
+train_labels <- labels$Class[train_idx]
+test_labels  <- labels$Class[-train_idx]
+
+table(train_labels)
+table(test_labels)
+
+
+```
+
+
+
+```{r}
+#Needed statistics
+train_means <- colMeans(train_data)
+train_sds <- apply(train_data, 2, sd)
+
+#Features that fit non-zero requriement
+raw_features <- names(train_sds[train_sds > 0])
+
+# Standardize raw data
+train_raw <- scale(
+  train_data[, raw_features],
+  center = train_means[raw_features],
+  scale = train_sds[raw_features]
+)
+
+# Standardize testing data 
+test_raw <- scale(
+  test_data[, raw_features],
+  center = train_means[raw_features],
+  scale = train_sds[raw_features]
+)
+
+# Perform k-NN
+set.seed(42)
+
+pred_raw <- class::knn(
+  train = train_raw,
+  test = test_raw,
+  cl = train_labels,
+  k = 5
+)
+
+# Calculate accuracy
+accuracy_raw <- mean(pred_raw == test_labels)
+
+accuracy_raw
+
+
+```
+
+
+
+
+```{r}
+
+# Calculate gene variances using training data
+gene_vars <- apply(train_data, 2, var)
+
+# Select the 50 most variable genes
+top_genes <- order(gene_vars, decreasing = TRUE)[1:50]
+
+filtered_features <- names(train_data)[top_genes]
+
+# Standardize training data
+train_filtered <- scale(
+  train_data[, filtered_features],
+  center = train_means[filtered_features],
+  scale = train_sds[filtered_features]
+)
+
+# Standardize test data using training statistics
+test_filtered <- scale(
+  test_data[, filtered_features],
+  center = train_means[filtered_features],
+  scale = train_sds[filtered_features]
+)
+
+# Perform k-NN classification
+set.seed(42)
+
+pred_filtered <- class::knn(
+  train = train_filtered,
+  test = test_filtered,
+  cl = train_labels,
+  k = 5
+)
+
+# Calculate accuracy
+accuracy_filtered <- mean(pred_filtered == test_labels)
+
+accuracy_filtered
+```
+
+
+```{r}
+metrics <- data.frame(
+  Model = c("Raw", "Filtered"),
+  n_train = nrow(train_data),
+  n_test = nrow(test_data),
+  n_features = c(length(raw_features),
+                 length(filtered_features)),
+  k = 5,
+  accuracy = c(accuracy_raw, accuracy_filtered)
+)
+
+metrics
+
+write.csv(metrics,
+          "results/knn_raw_vs_filtered_metrics.csv",
+          row.names = FALSE)
+
+
+#Confusion matrices to check sucess
+cancer_types <- sort(unique(labels$Class))
+
+raw_confusion <- table(
+  Actual = factor(test_labels, levels = cancer_types),
+  Predicted = factor(pred_raw, levels = cancer_types)
+)
+
+filtered_confusion <- table(
+  Actual = factor(test_labels, levels = cancer_types),
+  Predicted = factor(pred_filtered, levels = cancer_types)
+)
+
+raw_confusion
+filtered_confusion
+
+raw_confusion_df <- as.data.frame(raw_confusion)
+raw_confusion_df$Model <- "Raw"
+
+
+
+
+
+filtered_confusion_df <- as.data.frame(filtered_confusion)
+filtered_confusion_df$Model <- "Filtered"
+
+confusion_df <- rbind(raw_confusion_df,
+                      filtered_confusion_df)
+
+confusion_df <- confusion_df[, c(
+  "Model", "Actual", "Predicted", "Freq"
+)]
+
+write.csv(confusion_df,
+          "results/knn_raw_vs_filtered_confusion.csv",
+          row.names = FALSE)
+
+```
+
+
+
+```{r}
+
+plot_df <- pca_df[rownames(test_data), c("PC1", "PC2")]
+
+# Add actual and predicted cancer classes
+plot_df$Actual <- factor(test_labels, levels = cancer_types)
+plot_df$Raw <- factor(pred_raw, levels = cancer_types)
+plot_df$Filtered <- factor(pred_filtered, levels = cancer_types)
+
+
+
+#Making plots
+a <- ggplot(plot_df, aes(PC1, PC2, color = Actual)) +
+  geom_point() +
+  labs(
+    title = "Known Cancer Type",
+    color = "Cancer Type"
+  ) +
+  theme_classic()
+
+a
+
+
+b <- ggplot(plot_df, aes(PC1, PC2, color = Raw)) +
+  geom_point() +
+  labs(
+    title = "Raw Features",
+    color = "Cancer Type"
+  ) +
+  theme_classic()
+
+b
+
+
+
+c <- ggplot(plot_df, aes(PC1, PC2, color = Filtered)) +
+  geom_point() +
+  labs(
+    title = "Filtered Features",
+    color = "Cancer Type"
+  )  +
+  theme_classic()
+
+c
+
+
+
+combined_plot <- a + b + c
+
+combined_plot
+
+ggsave("figures/knn_classification_comparison.pdf",
+       plot = combined_plot,
+       width = 12,
+       height = 5)
+
+
+
+
+capture.output(sessionInfo(),
+               file = "results/sessionInfo.txt")
+```
+
+
+
