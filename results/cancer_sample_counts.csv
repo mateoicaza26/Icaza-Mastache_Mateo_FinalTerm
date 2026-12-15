@@ -1,0 +1,6 @@
+"Cancer","Frequency","Full_Cancer_Name"
+"BRCA",300,"Breast Invasive Carcinoma"
+"COAD",78,"Colon Adenocarcinoma"
+"KIRC",146,"Kidney Renal Clear Cell Carcinoma"
+"LUAD",141,"Lung Adenocarcinoma"
+"PRAD",136,"Prostate Adenocarcinoma"
